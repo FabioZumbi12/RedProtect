@@ -294,7 +294,19 @@ public class CommandHandler implements CommandExecutor, TabCompleter, Listener {
         Arrays.stream(args).forEach(arg -> commandArgsAbr.append(arg).append(" "));
         String commandArgs = commandArgsAbr.substring(1, commandArgsAbr.length() - 1);
 
-        if (args.length >= 2 && (args[0].equals("/redprotect") || args[0].equals("/rp"))) {
+        // Normalize the typed root command so namespaced forms
+        // (e.g. /redprotect:rp) and different casing cannot skip the
+        // permission and confirmation checks below.
+        String rootCommand = args[0].toLowerCase();
+        if (rootCommand.startsWith("/")) {
+            rootCommand = rootCommand.substring(1);
+        }
+        int namespaceSeparator = rootCommand.indexOf(':');
+        if (namespaceSeparator >= 0) {
+            rootCommand = rootCommand.substring(namespaceSeparator + 1);
+        }
+
+        if (args.length >= 2 && (rootCommand.equals("redprotect") || rootCommand.equals("rp"))) {
 
             // Check perms
             if (hasCommand(args[1]) && !RedProtect.get().getPermissionHandler().hasCommandPerm(e.getPlayer(), getCmdFromAlias(args[1]))) {
@@ -350,6 +362,15 @@ public class CommandHandler implements CommandExecutor, TabCompleter, Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length > 0 && hasCommand(args[0])) {
+            // Enforce subcommand permissions here, independently of the
+            // label used to invoke the command (e.g. /rp vs /redprotect:rp).
+            // The preprocess check alone can be bypassed with a namespaced
+            // command, so it must not be the only gate.
+            if (sender instanceof Player
+                    && !RedProtect.get().getPermissionHandler().hasCommandPerm(sender, getCmdFromAlias(args[0]))) {
+                RedProtect.get().getLanguageManager().sendMessage(sender, "no.permission");
+                return true;
+            }
             CommandExecutor executor = this.getCommandSubCommand(args[0]);
             return executor.onCommand(sender, command, label, Arrays_copyOfRange(args, args.length));
         } else {
