@@ -437,7 +437,11 @@ public class BlockListener implements Listener {
             return;
         }
 
-        if (r != null && (i.getType().name().endsWith("_DYE") || i.getType().name().endsWith("INK_SAC")) && !r.canBuild(p)) {
+        // Dyes/ink sacs change sign text and honeycomb waxes signs; waxing does not fire
+        // SignChangeEvent and the sign check in PlayerListener is skipped for flag signs,
+        // so require build permission here, like for dyes.
+        if (r != null && (i.getType().name().endsWith("_DYE") || i.getType().name().endsWith("INK_SAC") ||
+                (i.getType().name().equals("HONEYCOMB") && e.getClickedBlock().getType().name().contains("SIGN"))) && !r.canBuild(p)) {
             RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
             e.setCancelled(true);
             return;
@@ -464,6 +468,21 @@ public class BlockListener implements Listener {
                     }
                 }
             }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
+    public void onBlockFertilize(BlockFertilizeEvent e) {
+        // Bone meal used by a player without build permission must not grow
+        // grass, flowers or crops inside a region (crops flag still allows it).
+        Player p = e.getPlayer();
+        if (p == null || !RedProtect.get().getUtil().isRealPlayer(p)) {
+            return;
+        }
+        Region r = RedProtect.get().getRegionManager().getTopRegion(e.getBlock().getLocation());
+        if (r != null && !r.canBuild(p) && !r.canCrops()) {
+            RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
+            e.setCancelled(true);
         }
     }
 
