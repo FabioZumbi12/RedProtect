@@ -72,6 +72,15 @@
   .muted{color:var(--muted)}
   footer{border-top:1px solid var(--border);margin-top:52px;padding:26px 0 40px;
     color:var(--muted);font-size:.9rem;text-align:center}
+
+  .download-box{max-width:860px}
+  .downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;text-align:left}
+  .dl-card{border:1px solid var(--border);border-radius:12px;padding:20px;background:rgba(255,255,255,.02)}
+  .dl-card h3{margin:0 0 4px;font-size:1rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .dl-card .btn{width:100%;text-align:center;margin-top:14px;word-break:break-all}
+  .stable{color:var(--green);border:1px solid var(--green);border-radius:999px;
+    padding:0 9px;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+  .dl-card .addons{margin-top:14px}
   @media (max-width:560px){.download-box{padding:20px 16px}.btn{width:100%}}
 </style>
 </head>
@@ -95,12 +104,19 @@
 
     <div class="download-box" id="download-box">
       <!-- Static fallback, replaced by live data when the GitHub API answers -->
-      <a class="btn" href="https://github.com/FabioZumbi12/RedProtect/releases">⬇ Download RedProtect</a>
-      <p class="rel-meta" id="rel-meta">Fetching the latest build from GitHub Releases…</p>
-      <div class="addons" id="addons" hidden>
-        <h3>Official add-ons (same release)</h3>
-        <ul id="addons-list"></ul>
+      <div class="downloads" id="downloads">
+        <div class="dl-card">
+          <h3>Latest release <span class="stable">Release</span></h3>
+          <p class="rel-meta">Stable build for production servers.</p>
+          <a class="btn" href="https://github.com/FabioZumbi12/RedProtect/releases/latest">⬇ Download stable</a>
+        </div>
+        <div class="dl-card">
+          <h3>Latest pre-release <span class="pre">Pre-release</span></h3>
+          <p class="rel-meta">Newest SNAPSHOT build, straight from master.</p>
+          <a class="btn" href="https://github.com/FabioZumbi12/RedProtect/releases">⬇ Download pre-release</a>
+        </div>
       </div>
+      <p class="rel-meta" id="rel-meta">Fetching the latest builds from GitHub Releases…</p>
     </div>
   </div>
 </header>
@@ -182,7 +198,7 @@
 <script>
 (function(){
   "use strict";
-  var API = "https://api.github.com/repos/FabioZumbi12/RedProtect/releases?per_page=10";
+  var API = "https://api.github.com/repos/FabioZumbi12/RedProtect/releases?per_page=100";
   var RELEASES_URL = "https://github.com/FabioZumbi12/RedProtect/releases";
 
   function esc(s){
@@ -234,49 +250,75 @@
       '<p class="muted">Could not load the changelog from the GitHub API right now — ' +
       'see the <a href="' + RELEASES_URL + '">releases page</a> for full notes.</p>';
   }
+  function pickLatest(published, prerelease){
+    for(var i=0;i<published.length;i++){
+      if(!!published[i].prerelease === prerelease) return published[i];
+    }
+    return null;
+  }
+  function renderCard(rel, kind){
+    var badge = kind === "stable"
+      ? '<span class="stable">Release</span>'
+      : '<span class="pre">Pre-release</span>';
+    var title = kind === "stable" ? "Latest release" : "Latest pre-release";
+    if(!rel){
+      return '<div class="dl-card"><h3>' + title + ' ' + badge + '</h3>' +
+        '<p class="rel-meta">No ' + (kind === "stable" ? "stable release" : "pre-release") +
+        ' published yet — see <a href="' + RELEASES_URL + '">all releases</a>.</p></div>';
+    }
+    var assets = (rel.assets || []).filter(function(a){ return /\.jar$/i.test(a.name); });
+    var main = assets.filter(function(a){ return isMainJar(a.name); })[0] || assets[0];
+    var addons = assets.filter(function(a){ return a !== main; });
+    var html = '<div class="dl-card"><h3>' + title + ' ' + badge + '</h3>' +
+      '<p class="rel-meta"><span class="tag">' + esc(rel.name || rel.tag_name) + '</span>' +
+      ' · ' + esc(fmtDate(rel.published_at)) +
+      (main ? ' · ' + esc(fmtSize(main.size)) : '') +
+      ' · <a href="' + esc(rel.html_url) + '">release notes</a></p>';
+    if(main){
+      html += '<a class="btn" href="' + esc(main.browser_download_url) + '">⬇ ' +
+              esc(main.name) + '</a>';
+    } else {
+      html += '<a class="btn" href="' + esc(rel.html_url) + '">⬇ View release</a>';
+    }
+    if(addons.length){
+      html += '<div class="addons"><h3>Official add-ons (same release)</h3><ul>' +
+        addons.map(function(a){
+          return '<li><a href="' + esc(a.browser_download_url) + '">' + esc(a.name) +
+                 '</a><span class="size">' + esc(fmtSize(a.size)) + '</span></li>';
+        }).join("") + '</ul></div>';
+    }
+    return html + '</div>';
+  }
 
   fetch(API, {headers:{"Accept":"application/vnd.github+json"}})
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(releases){
       if(!Array.isArray(releases) || !releases.length) throw new Error("empty");
-      // Builds are published as pre-releases (SNAPSHOT), so take the newest
-      // non-draft release overall instead of /releases/latest.
+      // Builds from master are pre-releases (SNAPSHOT) and can bury the last
+      // stable release far down the list, so fetch 100 and pick the newest
+      // of each kind separately.
       var published = releases.filter(function(r){ return !r.draft; });
       if(!published.length) throw new Error("no published releases");
-      var latest = published[0];
-      var assets = (latest.assets || []).filter(function(a){
-        return /\.jar$/i.test(a.name);
-      });
-      var main = assets.filter(function(a){ return isMainJar(a.name); })[0] || assets[0];
-      var addons = assets.filter(function(a){ return a !== main; });
+      var stable = pickLatest(published, false);
+      var pre = pickLatest(published, true);
 
-      var box = document.getElementById("download-box");
-      var meta = document.getElementById("rel-meta");
-      if(main){
-        box.querySelector(".btn").href = main.browser_download_url;
-        box.querySelector(".btn").textContent = "⬇ Download " + main.name;
-      }
-      meta.innerHTML =
-        '<span class="tag">' + esc(latest.name || latest.tag_name) + '</span>' +
-        (latest.prerelease ? ' <span class="pre">pre-release</span>' : '') +
-        ' · ' + esc(fmtDate(latest.published_at)) +
-        (main ? ' · ' + esc(fmtSize(main.size)) : '') +
-        ' · <a href="' + esc(latest.html_url) + '">release notes</a>';
+      var cards = "";
+      if(stable) cards += renderCard(stable, "stable");
+      if(pre && pre !== stable) cards += renderCard(pre, "pre");
+      if(!stable && !pre) throw new Error("no releases");
+      if(!stable) cards += renderCard(null, "stable");
+      if(!pre) cards += renderCard(null, "pre");
+      document.getElementById("downloads").innerHTML = cards;
+      document.getElementById("rel-meta").innerHTML =
+        'Stable builds come from version tags; pre-releases are SNAPSHOT builds ' +
+        'from master. All builds on <a href="' + RELEASES_URL + '">GitHub Releases</a>.';
 
-      if(addons.length){
-        var list = document.getElementById("addons-list");
-        list.innerHTML = addons.map(function(a){
-          return '<li><a href="' + esc(a.browser_download_url) + '">' +
-                 esc(a.name) + '</a><span class="size">' +
-                 esc(fmtSize(a.size)) + '</span></li>';
-        }).join("");
-        document.getElementById("addons").hidden = false;
-      }
-
-      document.getElementById("changelog").innerHTML = published.map(function(r){
+      document.getElementById("changelog").innerHTML =
+        published.slice(0, 10).map(function(r){
         return '<article class="release"><h3>' +
           '<a href="' + esc(r.html_url) + '">' + esc(r.name || r.tag_name) + '</a>' +
-          (r.prerelease ? '<span class="pre">pre-release</span>' : '') +
+          (r.prerelease ? '<span class="pre">pre-release</span>'
+                        : '<span class="stable">release</span>') +
           '<span class="date">' + esc(fmtDate(r.published_at)) + '</span></h3>' +
           '<div class="notes">' + renderNotes(r.body) + '</div></article>';
       }).join("");
