@@ -287,6 +287,19 @@ public class PlayerListener implements Listener {
             //if (r != null) && (b != null) >>
             try {
                 if (b != null) {
+                    // State-changing vanilla interactions without their own flag (flower pots,
+                    // candles, tool interactions, ...) require build permission. This runs
+                    // before the flag branches below so e.g. an axe stripping a log, a shovel
+                    // extinguishing a campfire or honeycomb waxing a flag sign cannot slip
+                    // through the treefarm/chest/sign handling.
+                    if (event.getAction().equals(Action.RIGHT_CLICK_BLOCK) && !r.canBuild(p)
+                            && RedProtect.get().getUtil().isProtectedVanillaInteract(b, itemInHand, r.canCrops())) {
+                        RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
+                        event.setCancelled(true);
+                        event.setUseItemInHand(Event.Result.DENY);
+                        event.setUseInteractedBlock(Event.Result.DENY);
+                        return;
+                    }
                     if (b.getType().name().endsWith("PRESSURE_PLATE")) {
                         if (!r.canPressPlate(p)) {
                             RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantpressplate");
@@ -450,17 +463,6 @@ public class PlayerListener implements Listener {
                         event.setCancelled(true);
                         event.setUseItemInHand(Event.Result.DENY);
                         event.setUseInteractedBlock(Event.Result.DENY);
-                    } else if (event.getAction().equals(Action.RIGHT_CLICK_BLOCK) && !r.canBuild(p) &&
-                            (isProtectedVanillaInteract(b, itemInHand) ||
-                                    (itemInHand != null && itemInHand.getType().name().equals("BONE_MEAL") && !r.canCrops()))) {
-                        // Vanilla blocks that change state on right click (flower pots, candles, ...) are not
-                        // covered by the allow-mod check below since isBukkitBlock matches the whole minecraft
-                        // namespace, so require build permission for them explicitly. Bone meal is allowed
-                        // when the crops flag is enabled.
-                        RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
-                        event.setCancelled(true);
-                        event.setUseItemInHand(Event.Result.DENY);
-                        event.setUseInteractedBlock(Event.Result.DENY);
                     } else if (!r.allowMod(p) && !RedProtect.get().getUtil().isBukkitBlock(b) && !r.canBreak(b.getType()) && !r.canPlace(b.getType())) {
                         RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
                         event.setCancelled(true);
@@ -472,29 +474,6 @@ public class PlayerListener implements Listener {
                 RedProtect.get().logger.warning("Theres an error on PlayerInteractEvent event: " + ex.getLocalizedMessage());
             }
         }
-    }
-
-    // Vanilla blocks whose state changes on right click and that are not governed by their own
-    // region flag (door, button, lever, chest, sign, redstone, ...). Interacting with them
-    // requires build permission, like breaking/placing them would.
-    private boolean isProtectedVanillaInteract(Block b, ItemStack itemInHand) {
-        String name = b.getType().name();
-        if (name.equals("FLOWER_POT") || name.startsWith("POTTED_") ||
-                name.contains("CANDLE") ||
-                name.equals("RESPAWN_ANCHOR") ||
-                name.equals("BEEHIVE") || name.equals("BEE_NEST") ||
-                name.equals("BELL") ||
-                name.equals("COMPOSTER")) {
-            return true;
-        }
-        if (itemInHand == null) {
-            return false;
-        }
-        String hand = itemInHand.getType().name();
-        // Carving a pumpkin with shears and igniting TNT with a fire charge
-        // (flint and steel is already covered by the check above).
-        return (name.equals("PUMPKIN") && hand.equals("SHEARS")) ||
-                (name.equals("TNT") && hand.equals("FIRE_CHARGE"));
     }
 
     private void changeFlag(Region r, String flag, Player p, Sign s) {

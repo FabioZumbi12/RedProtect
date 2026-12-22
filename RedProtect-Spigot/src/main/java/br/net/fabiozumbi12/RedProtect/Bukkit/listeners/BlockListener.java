@@ -441,7 +441,8 @@ public class BlockListener implements Listener {
         // SignChangeEvent and the sign check in PlayerListener is skipped for flag signs,
         // so require build permission here, like for dyes.
         if (r != null && (i.getType().name().endsWith("_DYE") || i.getType().name().endsWith("INK_SAC") ||
-                (i.getType().name().equals("HONEYCOMB") && e.getClickedBlock().getType().name().contains("SIGN"))) && !r.canBuild(p)) {
+                (i.getType() == Material.HONEYCOMB && (Tag.SIGNS.isTagged(e.getClickedBlock().getType())
+                        || e.getClickedBlock().getType().name().endsWith("_HANGING_SIGN")))) && !r.canBuild(p)) {
             RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract");
             e.setCancelled(true);
             return;
