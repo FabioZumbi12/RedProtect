@@ -247,6 +247,94 @@ public class RedProtectUtil extends CoreUtil {
         }
     }
 
+    /**
+     * Whether a right click on this block changes its state (or harvests it) and is not
+     * governed by its own region flag (door, button, lever, chest, redstone, ...), so it
+     * must require build permission. These vanilla blocks are not covered by the allow-mod
+     * check, since {@link #isBukkitBlock(Block)} matches the whole minecraft namespace.
+     * <p>
+     * Block families are matched with Bukkit tags (curated by Mojang, so new variants are
+     * covered automatically) and single blocks with the Material enum. All tags and
+     * materials used here exist since before 1.19, the minimum version RedProtect 8+
+     * runs on. The exceptions, documented inline, are name patterns for things whose tag
+     * only exists in newer versions: tool item tags (Tag.ITEMS_AXES etc., added in 1.19.4),
+     * Tag.ALL_SIGNS (hanging signs, 1.20) and Tag.COPPER (much newer). Referencing those
+     * fields would throw NoSuchFieldError on a 1.19.0-1.19.3 server.
+     *
+     * @param cropsAllowed whether the region's crops flag is enabled; harvesting berries
+     *                     and glow berries, bone meal and hoe tilling are farming, so the
+     *                     crops flag allows them like it allows breaking crops
+     *                     (see {@link #checkCrops(Block, boolean)}).
+     */
+    public boolean isProtectedVanillaInteract(Block b, ItemStack itemInHand, boolean cropsAllowed) {
+        Material type = b.getType();
+
+        // Blocks that change state on right click by themselves: taking/putting plants in
+        // flower pots, lighting/extinguishing candles, charging a respawn anchor, taking
+        // honey from beehives/nests, ringing a bell, composting.
+        if (Tag.FLOWER_POTS.isTagged(type) || Tag.CANDLES.isTagged(type) || Tag.BEEHIVES.isTagged(type)
+                || type == Material.RESPAWN_ANCHOR || type == Material.BELL || type == Material.COMPOSTER) {
+            return true;
+        }
+
+        // Harvesting sweet berries / glow berries by right click.
+        if (!cropsAllowed && (type == Material.SWEET_BERRY_BUSH || Tag.CAVE_VINES.isTagged(type))) {
+            return true;
+        }
+
+        if (itemInHand == null) {
+            return false;
+        }
+        Material hand = itemInHand.getType();
+        String handName = hand.name();
+
+        if (!cropsAllowed && hand == Material.BONE_MEAL) {
+            return true;
+        }
+
+        // Waxing a sign (does not fire SignChangeEvent) or waxing copper.
+        // Tag.SIGNS covers standing/wall signs; hanging signs (1.20+) have no tag on the
+        // 1.19 floor, hence the delimited suffix.
+        if (hand == Material.HONEYCOMB && (Tag.SIGNS.isTagged(type)
+                || type.name().endsWith("_HANGING_SIGN") || isCopperBlock(type))) {
+            return true;
+        }
+
+        // Carving a pumpkin with shears and igniting TNT with a fire charge
+        // (flint and steel is already covered by the caller).
+        if ((type == Material.PUMPKIN && hand == Material.SHEARS)
+                || (type == Material.TNT && hand == Material.FIRE_CHARGE)) {
+            return true;
+        }
+
+        // Tool interactions that change the block. Tool item tags only exist since
+        // 1.19.4, above the supported floor, so tools are matched by delimited suffix
+        // (this also covers future tool materials, e.g. copper tools).
+        if (handName.endsWith("_AXE")) {
+            // Stripping logs/wood/bamboo, scraping oxidation and removing wax from copper.
+            return Tag.LOGS.isTagged(type) || type.name().equals("BAMBOO_BLOCK") || isCopperBlock(type);
+        }
+        if (handName.endsWith("_SHOVEL")) {
+            // Extinguishing a campfire and flattening dirt into a dirt path.
+            return Tag.CAMPFIRES.isTagged(type) || type == Material.GRASS_BLOCK || type == Material.DIRT
+                    || type == Material.PODZOL || type == Material.MYCELIUM;
+        }
+        if (handName.endsWith("_HOE") && !cropsAllowed) {
+            // Tilling dirt into farmland (rooted/coarse dirt become plain dirt).
+            return type == Material.GRASS_BLOCK || type == Material.DIRT
+                    || type == Material.COARSE_DIRT || type == Material.ROOTED_DIRT;
+        }
+        return false;
+    }
+
+    // Copper blocks that an axe can scrape/dewax and honeycomb can wax. There is no
+    // copper tag on the supported version floor, so this is an anchored name pattern;
+    // it deliberately does not match COPPER_ORE, RAW_COPPER_BLOCK and similar.
+    private boolean isCopperBlock(Material type) {
+        return type.name().matches("(WAXED_)?(EXPOSED_|WEATHERED_|OXIDIZED_)?(CUT_|CHISELED_)?"
+                + "COPPER(_BLOCK|_SLAB|_STAIRS|_GRATE|_BULB|_DOOR|_TRAPDOOR|_CHEST)?");
+    }
+
     public boolean isBukkitEntity(Entity e) {
         if (e == null) return false;
         try {
