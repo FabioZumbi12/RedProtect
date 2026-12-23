@@ -324,6 +324,11 @@ public class PlayerListener implements Listener {
                             String flag = lines[1];
                             if (!(r.getFlags().get(flag) instanceof Boolean)) {
                                 RedProtect.get().getLanguageManager().sendMessage(p, RedProtect.get().getLanguageManager().get("playerlistener.region.sign.cantflag"));
+                                if (!r.canSign(p)) {
+                                    event.setCancelled(true);
+                                    event.setUseItemInHand(Event.Result.DENY);
+                                    event.setUseInteractedBlock(Event.Result.DENY);
+                                }
                                 return;
                             }
                             if (RedProtect.get().getPermissionHandler().hasFlagPerm(p, flag) && (RedProtect.get().getConfigManager().configRoot().flags.containsKey(flag) || CoreConfigManager.ADMIN_FLAGS.contains(flag))) {
@@ -344,6 +349,19 @@ public class PlayerListener implements Listener {
                                 }
                             }
                             RedProtect.get().getLanguageManager().sendMessage(p, "cmdmanager.region.flag.nopermregion");
+                            if (!r.canSign(p)) {
+                                event.setCancelled(true);
+                                event.setUseItemInHand(Event.Result.DENY);
+                                event.setUseInteractedBlock(Event.Result.DENY);
+                            }
+                        } else if (!r.canSign(p) && !isAllowedSignInteract(s, r, p)) {
+                            // Not a [flag] sign: without sign permission the click must be
+                            // cancelled here, otherwise it falls through this branch and
+                            // vanilla opens the sign editor for strangers (issue #892).
+                            RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract.signs");
+                            event.setUseItemInHand(Event.Result.DENY);
+                            event.setUseInteractedBlock(Event.Result.DENY);
+                            event.setCancelled(true);
                         }
                     } else if (b.getType().name().contains("LEAVES") || b.getType().name().contains("LOG") || b.getType().name().contains("_WOOD")) {
                         if (!r.canTree() && !r.canBuild(p)) {
@@ -418,37 +436,8 @@ public class PlayerListener implements Listener {
                     } else if ((event.getAction().equals(Action.LEFT_CLICK_BLOCK) || event.getAction().equals(Action.RIGHT_CLICK_BLOCK)) &&
                             b.getType().name().contains("SIGN") && !r.canSign(p)) {
                         Sign sign = (Sign) b.getState();
-                        for (String tag : RedProtect.get().getConfigManager().configRoot().region_settings.allow_sign_interact_tags) {
-                            //check first rule
-                            if (tag.equalsIgnoreCase(sign.getLine(0))) {
-                                return;
-                            }
-
-                            //check if tag is owners or members names
-                            if (tag.equalsIgnoreCase("{membername}")) {
-                                for (PlayerRegion leader : r.getLeaders()) {
-                                    if (sign.getLine(0).equalsIgnoreCase(leader.getPlayerName())) {
-                                        return;
-                                    }
-                                }
-                                for (PlayerRegion admin : r.getAdmins()) {
-                                    if (sign.getLine(0).equalsIgnoreCase(admin.getPlayerName())) {
-                                        return;
-                                    }
-                                }
-                                for (PlayerRegion member : r.getMembers()) {
-                                    if (sign.getLine(0).equalsIgnoreCase(member.getPlayerName())) {
-                                        return;
-                                    }
-                                }
-                            }
-
-                            //check if tag is player name
-                            if (tag.equalsIgnoreCase("{playername}")) {
-                                if (sign.getLine(0).equalsIgnoreCase(p.getName())) {
-                                    return;
-                                }
-                            }
+                        if (isAllowedSignInteract(sign, r, p)) {
+                            return;
                         }
                         RedProtect.get().getLanguageManager().sendMessage(p, "playerlistener.region.cantinteract.signs");
                         event.setUseItemInHand(Event.Result.DENY);
@@ -474,6 +463,44 @@ public class PlayerListener implements Listener {
                 RedProtect.get().logger.warning("Theres an error on PlayerInteractEvent event: " + ex.getLocalizedMessage());
             }
         }
+    }
+
+    // Signs whose first line matches allow-sign-interact-tags (shop headers,
+    // {membername}, {playername}) may be interacted with by non-members.
+    private boolean isAllowedSignInteract(Sign sign, Region r, Player p) {
+        for (String tag : RedProtect.get().getConfigManager().configRoot().region_settings.allow_sign_interact_tags) {
+            //check first rule
+            if (tag.equalsIgnoreCase(sign.getLine(0))) {
+                return true;
+            }
+
+            //check if tag is owners or members names
+            if (tag.equalsIgnoreCase("{membername}")) {
+                for (PlayerRegion leader : r.getLeaders()) {
+                    if (sign.getLine(0).equalsIgnoreCase(leader.getPlayerName())) {
+                        return true;
+                    }
+                }
+                for (PlayerRegion admin : r.getAdmins()) {
+                    if (sign.getLine(0).equalsIgnoreCase(admin.getPlayerName())) {
+                        return true;
+                    }
+                }
+                for (PlayerRegion member : r.getMembers()) {
+                    if (sign.getLine(0).equalsIgnoreCase(member.getPlayerName())) {
+                        return true;
+                    }
+                }
+            }
+
+            //check if tag is player name
+            if (tag.equalsIgnoreCase("{playername}")) {
+                if (sign.getLine(0).equalsIgnoreCase(p.getName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void changeFlag(Region r, String flag, Player p, Sign s) {
